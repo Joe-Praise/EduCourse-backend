@@ -56,10 +56,9 @@ courseModuleSchema.virtual('lessons', {
   localField: '_id',
 });
 
-courseModuleSchema.pre<Query<CourseModuleDoc[], CourseModuleDoc>>(/^find/, function (next) {
+courseModuleSchema.pre<Query<CourseModuleDoc[], CourseModuleDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'lessons', select: '-__v', options: { sort: { lessonIndex: 1 } } });
-  next();
 });
 
 const CourseModule = model<CourseModuleType, CourseModuleModel>('Module', courseModuleSchema);

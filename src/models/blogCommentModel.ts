@@ -112,20 +112,18 @@ blogCommentSchema.index({ userId: 1 });
 /**
  * Middleware
  */
-blogCommentSchema.pre<Query<BlogCommentDoc[], BlogCommentDoc>>(/^find/, function (next) {
+blogCommentSchema.pre<Query<BlogCommentDoc[], BlogCommentDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'userId', select: '-__v' });
   this.populate({ path: 'blogId', select: 'commentsQuantity _id title' });
-  next();
 });
 
 blogCommentSchema.post<BlogCommentDoc>('save', function () {
   (this.constructor as BlogCommentModel).totalNumberOfComments(this.blogId.toString());
 });
 
-blogCommentSchema.pre(/^findOneAnd/, async function (next) {
+blogCommentSchema.pre(/^findOneAnd/, async function () {
   (this as any).r = await (this as any).model.findOne((this as any).getQuery());
-  next();
 });
 
 blogCommentSchema.post(/^findOneAnd/, async function () {

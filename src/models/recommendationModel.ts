@@ -66,9 +66,8 @@ type RecommendationModel = Model<RecommendationType>;
 // Soft-delete filter — every find/findOne ignores docs with active: false
 recommendationSchema.pre<Query<RecommendationDoc[], RecommendationDoc>>(
   /^find/,
-  function (next) {
+  async function () {
     this.find({ active: { $ne: false } });
-    next();
   },
 );
 

@@ -57,7 +57,7 @@ export const createCompletedCourse = catchAsync(async (req: Request, res: Respon
 
 export const getAllCompletedCourse = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   // const { userId, courseId } = req.query;
-  const { userId } = req.query;
+  const userId = typeof req.query.userId === "string" ? req.query.userId : undefined;
 
   // req.query.completed = true;
 

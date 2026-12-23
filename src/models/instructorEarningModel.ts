@@ -154,10 +154,9 @@ instructorEarningSchema.index({ courseId: 1 });
  */
 instructorEarningSchema.pre<Query<InstructorEarningDoc[], InstructorEarningDoc>>(
   /^find/,
-  function (next) {
+  async function () {
     this.find({ active: { $ne: false } });
     this.populate({ path: 'courseId', select: 'title' });
-    next();
   },
 );
 

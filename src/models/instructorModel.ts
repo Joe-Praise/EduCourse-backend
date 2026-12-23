@@ -177,11 +177,10 @@ instructorSchema.virtual('courses', {
 /**
  * Middleware
  */
-instructorSchema.pre<Query<InstructorDoc[], InstructorDoc>>(/^find/, function (next) {
+instructorSchema.pre<Query<InstructorDoc[], InstructorDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'userId', select: '-__v -passwordChangedAt -password' });
   this.populate({ path: 'links', select: '-__v -userId' });
-  next();
 });
 
 const Instructor = model<InstructorType, InstructorModel>("Instructor", instructorSchema);
