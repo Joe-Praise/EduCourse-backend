@@ -185,11 +185,10 @@ enrollmentSchema.index({ userId: 1 });
 /**
  * Middleware — filter active, populate references
  */
-enrollmentSchema.pre<Query<EnrollmentDoc[], EnrollmentDoc>>(/^find/, function (next) {
+enrollmentSchema.pre<Query<EnrollmentDoc[], EnrollmentDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'userId', select: 'name photo email' });
   this.populate({ path: 'courseId', select: 'title price imageCover slug' });
-  next();
 });
 
 const Enrollment = model<EnrollmentType, EnrollmentModel>('Enrollment', enrollmentSchema);

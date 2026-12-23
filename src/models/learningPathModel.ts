@@ -71,9 +71,8 @@ type LearningPathModel = Model<LearningPathType>;
 // Soft-delete filter — every find/findOne ignores docs with active: false
 learningPathSchema.pre<Query<LearningPathDoc[], LearningPathDoc>>(
   /^find/,
-  function (next) {
+  async function () {
     this.find({ active: { $ne: false } });
-    next();
   },
 );
 

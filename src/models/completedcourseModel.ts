@@ -127,11 +127,10 @@ completedcourseSchema.index({ userId: 1 });
  */
 completedcourseSchema.pre<Query<CompletedCourseDoc[], CompletedCourseDoc>>(
   /^find/,
-  function (next) {
+  async function () {
     this.find({ active: { $ne: false } });
     this.populate({ path: 'userId', select: '-__v -password' });
     this.populate({ path: 'courseId', select: '-__v' });
-    next();
   },
 );
 

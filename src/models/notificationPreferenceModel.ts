@@ -62,9 +62,8 @@ type NotificationPreferenceModel = Model<NotificationPreferenceType>;
 
 notificationPreferenceSchema.pre<
   Query<NotificationPreferenceDoc[], NotificationPreferenceDoc>
->(/^find/, function (next) {
+>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const NotificationPreference = model<

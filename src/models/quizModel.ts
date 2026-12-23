@@ -76,9 +76,8 @@ type QuizDoc = HydratedDocument<QuizType>;
 type QuizModel = Model<QuizType>;
 
 // Soft-delete filter — every find/findOne ignores docs with active: false
-quizSchema.pre<Query<QuizDoc[], QuizDoc>>(/^find/, function (next) {
+quizSchema.pre<Query<QuizDoc[], QuizDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Quiz = model<QuizType, QuizModel>('Quiz', quizSchema);

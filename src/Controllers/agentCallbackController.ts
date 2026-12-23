@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.js';
+import { Types } from 'mongoose';
 import type { Request, Response, NextFunction } from 'express';
 import catchAsync from '../utils/catchAsync.js';
 import AppError from '../utils/appError.js';
@@ -235,7 +236,10 @@ async function importCourseFromYouTube(
     instructors:       [instructorId],
     videoCount:        data.videoCount,
     totalLessons,
-    publishedStatus:   'published',
+    // `as const` keeps the enum literal from widening to `string`: Mongoose 9's
+    // create()/insertOne() take Partial<RawDocType>, which types this path as the
+    // schema's literal union rather than accepting any string.
+    publishedStatus:   'published' as const,
     publishedAt:       new Date(),
     importQuery,
   };
@@ -265,7 +269,7 @@ async function importCourseFromYouTube(
       courseId = existingCourseId;
       courseDoc = updated;
     } else {
-      const [created] = await Course.create([{ ...courseFields, priceCategory: 'Free' }], { session });
+      const [created] = await Course.create([{ ...courseFields, priceCategory: 'Free' as const }], { session });
       courseId = created._id.toString();
       courseDoc = created;
     }
@@ -716,8 +720,11 @@ export const handleReviewSentiment = catchAsync(
           const instructorDoc = await Instructor.findById(instructorId).setOptions({
             skipPublishedFilter: true,
           });
-          const linkedUser = (instructorDoc as { userId?: { _id?: unknown } } | null)?.userId;
-          const targetUserId = linkedUser?._id ?? linkedUser;
+          // Populated → the linked user doc (take its _id); unpopulated → the
+          // ObjectId itself. Typed concretely because Mongoose 9's create() takes
+          // Partial<RawDocType>, which rejects `unknown` on an ObjectId path.
+          const linkedUser = (instructorDoc as { userId?: { _id?: Types.ObjectId } } | null)?.userId;
+          const targetUserId = (linkedUser?._id ?? linkedUser) as Types.ObjectId | undefined;
           if (targetUserId) {
             const notification = await Notification.create({
               userId: targetUserId,

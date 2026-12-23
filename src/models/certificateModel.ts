@@ -57,9 +57,8 @@ certificateSchema.statics.findForUser = function (userId: string) {
   return this.find({ userId });
 };
 
-certificateSchema.pre<Query<CertificateDoc[], CertificateDoc>>(/^find/, function (next) {
+certificateSchema.pre<Query<CertificateDoc[], CertificateDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Certificate = model<CertificateType, CertificateModel>("Certificate", certificateSchema);

@@ -95,9 +95,8 @@ categorySchema.index({ group: 1 });
 /**
  * Middleware
  */
-categorySchema.pre<Query<CategoryDoc[], CategoryDoc>>(/^find/, function (next) {
+categorySchema.pre<Query<CategoryDoc[], CategoryDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Category = model<CategoryType, CategoryModel>("Category", categorySchema);
