@@ -1,0 +1,144 @@
+{
+  "contract": "edcourse.quiz-persistence-ack",
+  "version": 1,
+  "about": "Shared consumer-driven contract between Succor (consumer: quiz-generator's verifyQuizPersistenceAck + confirmed-callback classification) and EdCourse (producer: agentCallbackController handleQuiz). This file is copied byte-for-byte into both repositories (Succor test/fixtures/, EdCourse tests/fixtures/). Each repository tests its own side against it: EdCourse proves it PRODUCES each producer case; Succor proves it CLASSIFIES each case as stated. Change it in both places or neither (4I.66). Revised in 4I.67: the concurrent same-delivery first insert (4I.65 L3, now fixed) moved from 'unsupported' to a producer case; no response shape or status meaning changed.",
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/admin/courses/{courseId}/quiz",
+    "headers": {
+      "X-Agent-API-Key": "{agentKey}",
+      "X-Delivery-Id": "{jobId}:callback:main"
+    },
+    "body": {
+      "moduleIndex": 1,
+      "questions": "{fourQuestions}",
+      "agent_initiated": true
+    }
+  },
+  "placeholders": {
+    "{courseId}": "the request's course id; EdCourse answers String(ObjectId), i.e. lowercase hex",
+    "{quizId}": "the stored quiz's id, a non-empty string (EdCourse: a 24-hex ObjectId)",
+    "{agentKey}": "the project's callback key",
+    "{jobId}": "the Succor job id",
+    "{fourQuestions}": "4 questions, each with exactly 4 non-empty options and an integer answer 0..3"
+  },
+  "cases": [
+    {
+      "id": "persisted",
+      "producer": "no quiz is stored for this course module; the write succeeds",
+      "response": {
+        "status": 200,
+        "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } },
+        "match": "exact"
+      },
+      "consumer": { "outcome": "persisted", "duplicate": false }
+    },
+    {
+      "id": "persisted_over_pending_marker",
+      "producer": "the trigger's pending marker is stored for this course module; the write turns it ready",
+      "response": {
+        "status": 200,
+        "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } },
+        "match": "exact"
+      },
+      "consumer": { "outcome": "persisted", "duplicate": false }
+    },
+    {
+      "id": "duplicate_delivery",
+      "producer": "a ready quiz already stored by this same X-Delivery-Id is redelivered",
+      "response": {
+        "status": 200,
+        "body": { "ok": true, "persisted": true, "duplicate": true, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } },
+        "match": "exact"
+      },
+      "consumer": { "outcome": "persisted", "duplicate": true }
+    },
+    {
+      "id": "concurrent_first_insert_same_delivery",
+      "producer": "no quiz is stored yet and two first inserts with the same X-Delivery-Id race; the loser's insert hits the unique index after the winner stored this delivery, ready (4I.65 L3, fixed in 4I.67; produced under a server failpoint in EdCourse tests/integration/quizCallbackConcurrency.test.ts)",
+      "response": {
+        "status": 200,
+        "body": { "ok": true, "persisted": true, "duplicate": true, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } },
+        "match": "exact"
+      },
+      "consumer": { "outcome": "persisted", "duplicate": true }
+    },
+    {
+      "id": "uppercase_course_id",
+      "producer": "the request path carries the course id in UPPERCASE hex; EdCourse answers it lowercase",
+      "requestCourseIdCase": "upper",
+      "response": {
+        "status": 200,
+        "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } },
+        "match": "exact"
+      },
+      "consumer": { "outcome": "persisted", "duplicate": false }
+    },
+    {
+      "id": "soft_deleted",
+      "producer": "a soft-deleted quiz occupies this course module",
+      "response": { "status": 409, "body": { "status": "fail", "code": "QUIZ_SOFT_DELETED" }, "match": "subset" },
+      "consumer": { "outcome": "rejected", "reason": "conflict", "code": "QUIZ_SOFT_DELETED" }
+    },
+    {
+      "id": "invalid_request",
+      "producer": "a question has three options",
+      "response": { "status": 400, "body": { "status": "fail" }, "match": "subset" },
+      "consumer": { "outcome": "rejected", "reason": "bad_request", "code": null }
+    },
+    {
+      "id": "unauthorized",
+      "producer": "the agent key is wrong",
+      "response": { "status": 401, "body": { "status": "fail" }, "match": "subset" },
+      "consumer": { "outcome": "rejected", "reason": "unauthorized", "code": null }
+    },
+    {
+      "id": "receiver_error",
+      "producer": "the database write fails",
+      "response": { "status": 500, "body": { "status": "error" }, "match": "subset" },
+      "consumer": { "retry": "server_error" }
+    },
+    {
+      "id": "legacy_bare_ok",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    },
+    {
+      "id": "persisted_flag_missing",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "ready" } } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    },
+    {
+      "id": "wrong_course",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "0123456789abcdef01234567", "moduleIndex": 1, "questionCount": 4, "status": "ready" } } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    },
+    {
+      "id": "wrong_module",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 2, "questionCount": 4, "status": "ready" } } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    },
+    {
+      "id": "wrong_question_count",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 3, "status": "ready" } } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    },
+    {
+      "id": "not_ready",
+      "producer": null,
+      "response": { "status": 200, "body": { "ok": true, "persisted": true, "duplicate": false, "quiz": { "id": "{quizId}", "courseId": "{courseId}", "moduleIndex": 1, "questionCount": 4, "status": "pending" } } },
+      "consumer": { "outcome": "unknown", "reason": "unacknowledged" }
+    }
+  ],
+  "unsupported": [
+    {
+      "id": "mismatched_delivery_id",
+      "why": "The acknowledgement does not echo X-Delivery-Id (4I.65 L2), so neither side can tell an acknowledgement of a different delivery from one of this delivery. Not testable under contract v1; deferred to M-F (echo deliveryId and a content digest)."
+    }
+  ]
+}

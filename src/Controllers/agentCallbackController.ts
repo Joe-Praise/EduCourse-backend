@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.js';
+import { Types } from 'mongoose';
 import type { Request, Response, NextFunction } from 'express';
 import catchAsync from '../utils/catchAsync.js';
 import AppError from '../utils/appError.js';
@@ -592,29 +593,164 @@ export const handleLearningPath = catchAsync(
 // ---------------------------------------------------------------------------
 // handleQuiz
 // PUT /api/v1/admin/courses/:id/quiz
+//
+// PERSISTENCE CONTRACT (4I.64). agent-service marks a quiz job `succeeded` only
+// when this handler returns the acknowledgement below, so every response states
+// what actually happened to the quiz:
+//
+//   200 { ok, persisted: true, duplicate, quiz: { id, courseId, moduleIndex,
+//         questionCount, status } }      the quiz is stored and readable.
+//         duplicate: true  → this exact delivery (X-Delivery-Id) was already
+//                            applied; nothing was rewritten. This includes the
+//                            loser of a concurrent first insert of the SAME
+//                            delivery, once it re-reads the stored quiz (4I.67).
+//   400 fail                             invalid request; nothing was written.
+//   401 fail                             bad agent key (middleware); nothing written.
+//   409 { code: QUIZ_SOFT_DELETED }      a soft-deleted quiz occupies this
+//         course/module. It is NOT restored, overwritten or duplicated.
+//   409 { code: QUIZ_IDENTITY_CONFLICT } the unique {courseId, moduleIndex} index
+//         rejected the write (a concurrent insert of ANOTHER delivery, or of a
+//         quiz that is not ready, or a sender without X-Delivery-Id); nothing
+//         was written.
+//   500 error                            unexpected failure. The write may or may
+//         not have happened (e.g. the cache bust failed after it); a redelivery
+//         with the same X-Delivery-Id is recognised and acknowledged.
+//
+// Learner visibility is unchanged: a stored quiz is `ready` and immediately
+// readable by any logged-in user through getQuiz, answers included.
 // ---------------------------------------------------------------------------
+
+const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
+// `${jobId}:${effectKey}` from agent-service, e.g. 6a2f…:callback:main.
+const DELIVERY_ID_RE = /^[A-Za-z0-9:_-]{1,200}$/;
+
+interface StoredQuiz {
+  _id: unknown;
+  courseId: unknown;
+  moduleIndex: number;
+  questions: unknown[];
+  status: string;
+}
+
+function quizAck(quiz: StoredQuiz, duplicate: boolean) {
+  return {
+    ok: true,
+    persisted: true,
+    duplicate,
+    quiz: {
+      id: String(quiz._id),
+      courseId: String(quiz.courseId),
+      moduleIndex: quiz.moduleIndex,
+      questionCount: quiz.questions.length,
+      status: quiz.status,
+    },
+  };
+}
+
+/** Bypasses the soft-delete query hook on purpose: it is the one read that must SEE an inactive quiz. */
+function softDeletedQuizExists(courseId: string, moduleIndex: number) {
+  return Quiz.collection.findOne(
+    { courseId: new Types.ObjectId(courseId), moduleIndex, active: false },
+    { projection: { _id: 1 } },
+  );
+}
+
+function softDeletedConflict(res: Response) {
+  return res.status(409).json({
+    status: 'fail',
+    code: 'QUIZ_SOFT_DELETED',
+    message:
+      'A soft-deleted quiz occupies this course module. It was not restored, overwritten or duplicated.',
+  });
+}
 
 export const handleQuiz = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
-    const { moduleIndex, questions } = req.body as {
-      moduleIndex: number;
-      questions:   { question: string; options: string[]; answer: number }[];
+    const { moduleIndex, questions } = (req.body ?? {}) as {
+      moduleIndex?: unknown;
+      questions?: unknown;
     };
 
-    if (!moduleIndex || !Array.isArray(questions)) {
-      return next(new AppError('moduleIndex and questions are required', 400));
+    if (!OBJECT_ID_RE.test(id)) {
+      return next(new AppError('Invalid course id', 400));
+    }
+    if (typeof moduleIndex !== 'number' || !Number.isInteger(moduleIndex) || moduleIndex < 1) {
+      return next(new AppError('moduleIndex must be a positive integer', 400));
+    }
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return next(new AppError('questions must be a non-empty array', 400));
     }
 
-    await Quiz.findOneAndUpdate(
-      { courseId: id, moduleIndex },
-      { courseId: id, moduleIndex, questions, generatedAt: new Date(), status: 'ready' },
-      { upsert: true, new: true },
-    );
+    const rawDeliveryId = req.get('x-delivery-id');
+    if (rawDeliveryId !== undefined && !DELIVERY_ID_RE.test(rawDeliveryId)) {
+      return next(new AppError('Invalid X-Delivery-Id header', 400));
+    }
+    const deliveryId = rawDeliveryId ?? null;
+    const cacheKey = `quiz:${id}:${moduleIndex}`;
 
-    await cacheManager.remove(`quiz:${id}:${moduleIndex}`);
+    // 1. A redelivery of the SAME logical operation (agent retry, lease reclaim):
+    //    acknowledge the stored quiz without writing again. The cache is still
+    //    busted, because a failed bust is exactly what makes a sender redeliver.
+    if (deliveryId) {
+      const existing = await Quiz.findOne({ courseId: id, moduleIndex }).select('+deliveryId');
+      if (existing && existing.deliveryId === deliveryId && existing.status === 'ready') {
+        await cacheManager.remove(cacheKey);
+        return res.status(200).json(quizAck(existing as unknown as StoredQuiz, true));
+      }
+    }
 
-    res.status(200).json({ ok: true });
+    // 2. A soft-deleted quiz holds this identity under the unique index. Restoring
+    //    or replacing it is a product decision nobody has made, so refuse
+    //    explicitly and leave it untouched.
+    if (await softDeletedQuizExists(id, moduleIndex)) {
+      return softDeletedConflict(res);
+    }
+
+    // 3. Write. runValidators applies the schema's own question rules (4 options,
+    //    answer 0..3, required text) to this path too, so an invalid quiz is
+    //    refused whole (400) instead of being partly stored.
+    let quiz;
+    try {
+      quiz = await Quiz.findOneAndUpdate(
+        { courseId: id, moduleIndex },
+        { courseId: id, moduleIndex, questions, generatedAt: new Date(), status: 'ready', deliveryId },
+        { upsert: true, new: true, runValidators: true },
+      );
+    } catch (err) {
+      if ((err as { code?: number })?.code === 11000) {
+        // Soft-deleted between the check above and the write, or a concurrent
+        // insert won the race. Either way nothing was written by this request.
+        if (await softDeletedQuizExists(id, moduleIndex)) return softDeletedConflict(res);
+        // 4I.67 (4I.65 L3). The concurrent winner may be THIS delivery: the sender
+        // resent it while the first send was still in flight. Re-read with step 1's
+        // exact test (the query hook hides a soft-deleted quiz; the stored delivery
+        // id must equal this one; the quiz must be ready) and acknowledge the stored
+        // quiz as the duplicate it is. No write. Any other occupant stays a conflict,
+        // and a failed re-read throws (500), never a success.
+        if (deliveryId) {
+          const stored = await Quiz.findOne({ courseId: id, moduleIndex }).select('+deliveryId');
+          if (stored && stored.deliveryId === deliveryId && stored.status === 'ready') {
+            await cacheManager.remove(cacheKey);
+            return res.status(200).json(quizAck(stored as unknown as StoredQuiz, true));
+          }
+        }
+        return res.status(409).json({
+          status: 'fail',
+          code: 'QUIZ_IDENTITY_CONFLICT',
+          message: 'Another quiz write for this course module won a concurrent insert. Nothing was written.',
+        });
+      }
+      throw err;
+    }
+    if (!quiz) {
+      // upsert + new always yields the document; anything else is not a confirmed write.
+      throw new AppError('Quiz write was not acknowledged by the database', 500);
+    }
+
+    await cacheManager.remove(cacheKey);
+
+    res.status(200).json(quizAck(quiz as unknown as StoredQuiz, false));
   },
 );
 

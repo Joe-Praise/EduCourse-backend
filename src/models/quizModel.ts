@@ -52,6 +52,17 @@ const quizSchema = new Schema(
       type: Date,
       default: Date.now,
     },
+    /**
+     * The agent delivery that last wrote this quiz (the `X-Delivery-Id` header,
+     * `${jobId}:${effectKey}` from agent-service). A redelivery of the SAME logical
+     * operation is recognised by this value and acknowledged without a second
+     * write. `select: false` so the learner-facing read never exposes it.
+     */
+    deliveryId: {
+      type: String,
+      default: null,
+      select: false,
+    },
     active: {
       type: Boolean,
       default: true,
