@@ -141,19 +141,17 @@ reviewSchema.index({ rating: 1 });
 /**
  * Middleware
  */
-reviewSchema.pre<Query<ReviewDoc[], ReviewDoc>>(/^find/, function (next) {
+reviewSchema.pre<Query<ReviewDoc[], ReviewDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'userId', select: '-__v -password' });
-  next();
 });
 
 reviewSchema.post<ReviewDoc>('save', function () {
   (this.constructor as ReviewModel).calcAverageRatings(this.courseId.toString());
 });
 
-reviewSchema.pre(/^findOneAnd/, async function (next) {
+reviewSchema.pre(/^findOneAnd/, async function () {
   (this as any).r = await (this as any).model.findOne((this as any).getQuery());
-  next();
 });
 
 reviewSchema.post(/^findOneAnd/, async function () {

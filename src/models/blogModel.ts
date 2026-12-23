@@ -131,16 +131,14 @@ blogSchema.virtual('comments', {
 /**
  * Middleware
  */
-blogSchema.pre<Query<BlogDoc[], BlogDoc>>(/^find/, function (next) {
+blogSchema.pre<Query<BlogDoc[], BlogDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'category', select: '-__v' });
   this.populate({ path: 'tag', select: '-__v' });
-  next();
 });
 
-blogSchema.pre<BlogDoc>('save', function (next) {
+blogSchema.pre<BlogDoc>('save', async function () {
   this.slug = slugify(this.title, { lower: true });
-  next();
 });
 
 const Blog = model<BlogType, BlogModel>("Blog", blogSchema);

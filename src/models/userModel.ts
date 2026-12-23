@@ -129,13 +129,12 @@ userSchema.statics.findByEmail = function (email: string) {
 /**
  * Middleware
  */
-userSchema.pre<UserDoc>("save", async function (next) {
-  if (!this.isModified("password")) return next();
+userSchema.pre<UserDoc>("save", async function () {
+  if (!this.isModified("password")) return;
 
   this.password = await bcrypt.hash(this.password, 12);
   this.confirmPassword = undefined as any;
 
-  next();
 });
 
 const User = model<UserType, UserModel>("User", userSchema);

@@ -39,7 +39,7 @@ export const createLink = catchAsync(async (req: Request, res: Response, next: N
 
 export const getAllLinks = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   let links: any[] = [];
-  const { userId } = req.query;
+  const userId = typeof req.query.userId === "string" ? req.query.userId : undefined;
 
   if (userId) {
     links = await Link.find({ userId });

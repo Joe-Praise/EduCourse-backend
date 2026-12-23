@@ -71,13 +71,12 @@ wishlistSchema.index({ userId: 1 });
 /**
  * Middleware
  */
-wishlistSchema.pre<Query<WishlistDoc[], WishlistDoc>>(/^find/, function (next) {
+wishlistSchema.pre<Query<WishlistDoc[], WishlistDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
   this.populate({
     path: 'courseId',
     select: 'title imageCover price priceDiscount slug ratingsAverage studentsQuantity level',
   });
-  next();
 });
 
 const Wishlist = model<WishlistType, WishlistModel>('Wishlist', wishlistSchema);

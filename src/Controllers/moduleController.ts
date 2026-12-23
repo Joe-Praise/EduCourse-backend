@@ -50,7 +50,7 @@ export const createModule = catchAsync(async (req: Request, res: Response, next:
 });
 
 export const getAllModules = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  const { courseId } = req.query;
+  const courseId = typeof req.query.courseId === "string" ? req.query.courseId : undefined;
   
   // Generate cache key for the request
   const cacheKey = CacheKeyBuilder.listKey("module", req.query);

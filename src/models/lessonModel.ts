@@ -127,9 +127,8 @@ lessonSchema.index({ lessonIndex: 1 });
 /**
  * Middleware
  */
-lessonSchema.pre<Query<LessonDoc[], LessonDoc>>(/^find/, function (next) {
+lessonSchema.pre<Query<LessonDoc[], LessonDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Lesson = model<LessonType, LessonModel>("Lesson", lessonSchema);

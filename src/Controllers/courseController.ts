@@ -169,7 +169,8 @@ export const atlasAutocomplete = catchAsync(
 
 export const getAllCourses = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
-    const { slug, userId } = req.query;
+    const slug   = typeof req.query.slug   === "string" ? req.query.slug   : undefined;
+    const userId = typeof req.query.userId === "string" ? req.query.userId : undefined;
 
     const cacheKey = CacheKeyBuilder.listKey('course', req.query);
 

@@ -93,9 +93,8 @@ notificationSchema.index({ userId: 1, read: 1 });
 /**
  * Middleware
  */
-notificationSchema.pre<Query<NotificationDoc[], NotificationDoc>>(/^find/, function (next) {
+notificationSchema.pre<Query<NotificationDoc[], NotificationDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Notification = model<NotificationType, NotificationModel>('Notification', notificationSchema);

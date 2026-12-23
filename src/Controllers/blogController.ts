@@ -121,7 +121,7 @@ export const atlasAutocomplete = catchAsync(
  */
 export const getAllBlog = catchAsync(
   async (req: Request, res: Response, next: NextFunction): Promise<Response | void> => {
-    const { slug } = req.query;
+    const slug = typeof req.query.slug === "string" ? req.query.slug : undefined;
 
     // Generate cache key for the request
     const cacheKey = CacheKeyBuilder.listKey("blog", req.query);

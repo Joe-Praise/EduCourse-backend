@@ -86,9 +86,8 @@ tagSchema.virtual('blogs', {
 /**
  * Middleware
  */
-tagSchema.pre<Query<TagDoc[], TagDoc>>(/^find/, function (next) {
+tagSchema.pre<Query<TagDoc[], TagDoc>>(/^find/, async function () {
   this.find({ active: { $ne: false } });
-  next();
 });
 
 const Tag = model<TagType, TagModel>("Tag", tagSchema);

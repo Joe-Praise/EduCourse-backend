@@ -82,7 +82,8 @@ export const createLesson = catchAsync(async (req: Request, res: Response, next:
 });
 
 export const getAllLessons = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-  const { moduleId, courseId } = req.query;
+  const moduleId = typeof req.query.moduleId === "string" ? req.query.moduleId : undefined;
+  const courseId = typeof req.query.courseId === "string" ? req.query.courseId : undefined;
   
   // Generate cache key for the request
   const cacheKey = CacheKeyBuilder.listKey("lesson", req.query);

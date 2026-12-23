@@ -271,7 +271,7 @@ courseSchema.virtual('reviews', {
 /**
  * Middleware
  */
-courseSchema.pre<Query<CourseDoc[], CourseDoc>>(/^find/, function (next) {
+courseSchema.pre<Query<CourseDoc[], CourseDoc>>(/^find/, async function () {
   const opts = this.getOptions() as any;
   if (!opts.skipPublishedFilter) {
     this.find({ publishedStatus: 'published' });
@@ -279,12 +279,10 @@ courseSchema.pre<Query<CourseDoc[], CourseDoc>>(/^find/, function (next) {
   this.find({ active: { $ne: false } });
   this.populate({ path: 'instructors', select: '-__v' });
   this.populate({ path: 'category', select: '-__v' });
-  next();
 });
 
-courseSchema.pre<CourseDoc>('save', function (next) {
+courseSchema.pre<CourseDoc>('save', async function () {
   this.slug = slugify(this.title, { lower: true });
-  next();
 });
 
 const Course = model<CourseType, CourseModel>('Course', courseSchema);
