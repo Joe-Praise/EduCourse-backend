@@ -10,6 +10,8 @@ import { Recommendation } from '../models/recommendationModel.js';
 import { LearningPath } from '../models/learningPathModel.js';
 import { Quiz } from '../models/quizModel.js';
 import { CompletedCourse } from '../models/completedcourseModel.js';
+import { Enrollment } from '../models/enrollmentModel.js';
+import { hasResourcePermission } from '../middlewares/authMiddleware.js';
 
 interface AuthenticatedRequest extends Request {
   user?: {
@@ -201,12 +203,66 @@ export const getMyLearningPaths = catchAsync(
 // Quiz Generation
 // ---------------------------------------------------------------------------
 
+/**
+ * agent-service never reports a dead quiz job back, so a `pending` marker older
+ * than this is treated as failed. That lets the instructor try again.
+ */
+const QUIZ_PENDING_TIMEOUT_MS = 10 * 60 * 1000;
+
+const parseModuleIndex = (raw: string): number | null => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+};
+
+const effectiveQuizStatus = (quiz: { status: string; updatedAt: Date }): string =>
+  quiz.status === 'pending' && Date.now() - quiz.updatedAt.getTime() > QUIZ_PENDING_TIMEOUT_MS
+    ? 'failed'
+    : quiz.status;
+
+/** Learners on the course, plus anyone who may edit courses. */
+const canAccessQuiz = async (user: AuthenticatedRequest['user'], courseId: string): Promise<boolean> => {
+  if (hasResourcePermission(user?.role ?? [], 'courses', 'update')) return true;
+  const filter = { userId: user!._id, courseId };
+  const [enrollment, completed] = await Promise.all([
+    Enrollment.findOne(filter),
+    CompletedCourse.findOne(filter),
+  ]);
+  return Boolean(enrollment || completed);
+};
+
+interface StoredQuestion {
+  _id: unknown;
+  question: string;
+  options: string[];
+  answer: number;
+}
+
+interface StoredQuiz {
+  _id: unknown;
+  courseId: unknown;
+  moduleIndex: number;
+  generatedAt: unknown;
+  questions: unknown;
+}
+
+/** What the API may show before submission: never includes `answer`. */
+const toLearnerQuiz = (quiz: StoredQuiz) => ({
+  _id: quiz._id,
+  courseId: quiz.courseId,
+  moduleIndex: quiz.moduleIndex,
+  generatedAt: quiz.generatedAt,
+  questions: (quiz.questions as StoredQuestion[]).map(({ _id, question, options }) => ({
+    _id,
+    question,
+    options,
+  })),
+});
+
 export const triggerQuizGeneration = catchAsync(
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const { id, moduleIndex } = req.params;
-    const modIdx = parseInt(moduleIndex, 10);
-
-    if (isNaN(modIdx) || modIdx < 1) {
+    const modIdx = parseModuleIndex(moduleIndex);
+    if (modIdx === null) {
       return next(new AppError('moduleIndex must be a positive integer', 400));
     }
 
@@ -227,12 +283,24 @@ export const triggerQuizGeneration = catchAsync(
       return next(new AppError('Module has no lessons to generate a quiz from', 400));
     }
 
-    // Upsert pending marker
+    // A generation is already running: don't pay for a second one.
+    const current = await Quiz.findOne({ courseId: id, moduleIndex: modIdx });
+    if (current && effectiveQuizStatus(current) === 'pending') {
+      return res.status(202).json({
+        status: 'success',
+        message: 'Quiz is already being generated. Check back shortly.',
+      });
+    }
+
+    // Upsert pending marker. Existing questions stay, so learners keep the old
+    // quiz until the callback replaces it.
     await Quiz.findOneAndUpdate(
       { courseId: id, moduleIndex: modIdx },
       { $set: { status: 'pending', courseId: id, moduleIndex: modIdx } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
+    // Otherwise getQuiz keeps answering 'ready' from cache during a regeneration.
+    await cacheManager.remove(`quiz:${id}:${modIdx}`);
 
     const triggered = await safeTriggerAgent(
       'quiz-generator',
@@ -264,13 +332,25 @@ export const triggerQuizGeneration = catchAsync(
 );
 
 export const getQuiz = catchAsync(
-  async (req: Request, res: Response, _next: NextFunction) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const { id, moduleIndex } = req.params;
-    const modIdx = parseInt(moduleIndex, 10);
+    const modIdx = parseModuleIndex(moduleIndex);
+    if (modIdx === null) {
+      return next(new AppError('moduleIndex must be a positive integer', 400));
+    }
+    if (!(await canAccessQuiz(req.user, id))) {
+      return next(new AppError('Enroll in this course to take its quizzes.', 403));
+    }
 
     const cacheKey = `quiz:${id}:${modIdx}`;
     const cached = await cacheManager.get(cacheKey);
-    if (cached) return res.status(200).json({ status: 'success', data: cached, generationStatus: 'ready' });
+    if (cached) {
+      return res.status(200).json({
+        status: 'success',
+        data: toLearnerQuiz(cached),
+        generationStatus: 'ready',
+      });
+    }
 
     const quiz = await Quiz.findOne({ courseId: id, moduleIndex: modIdx });
     if (!quiz) {
@@ -286,10 +366,81 @@ export const getQuiz = catchAsync(
       await cacheManager.set(cacheKey, quiz);
     }
 
+    // During (or after a failed) regeneration the previous questions are still served.
     res.status(200).json({
       status: 'success',
-      data: quiz.status === 'ready' ? quiz : null,
-      generationStatus: quiz.status,
+      data: quiz.questions.length > 0 ? toLearnerQuiz(quiz) : null,
+      generationStatus: effectiveQuizStatus(quiz),
+    });
+  },
+);
+
+/**
+ * Grade a full set of answers. Body: { answers: [{ questionId, answer }] }.
+ * Correct answers are only revealed here, after every question is answered.
+ * Attempts are not stored.
+ */
+export const submitQuiz = catchAsync(
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const { id, moduleIndex } = req.params;
+    const modIdx = parseModuleIndex(moduleIndex);
+    if (modIdx === null) {
+      return next(new AppError('moduleIndex must be a positive integer', 400));
+    }
+    if (!(await canAccessQuiz(req.user, id))) {
+      return next(new AppError('Enroll in this course to take its quizzes.', 403));
+    }
+
+    const answers: unknown = req.body?.answers;
+    if (!Array.isArray(answers)) {
+      return next(new AppError('answers must be an array', 400));
+    }
+    const chosen = new Map<string, number>();
+    for (const entry of answers) {
+      const { questionId, answer } = (entry ?? {}) as { questionId?: unknown; answer?: unknown };
+      if (
+        typeof questionId !== 'string' ||
+        typeof answer !== 'number' ||
+        !Number.isInteger(answer) ||
+        answer < 0 ||
+        answer > 3
+      ) {
+        return next(new AppError('Each answer needs a questionId and an answer from 0 to 3', 400));
+      }
+      chosen.set(questionId, answer);
+    }
+
+    const quiz = await Quiz.findOne({ courseId: id, moduleIndex: modIdx });
+    if (!quiz || quiz.questions.length === 0) {
+      return next(new AppError('No quiz available for this module.', 404));
+    }
+
+    const questions = quiz.questions as unknown as StoredQuestion[];
+    const known = new Set(questions.map((q) => String(q._id)));
+    if ([...chosen.keys()].some((questionId) => !known.has(questionId))) {
+      // The quiz was regenerated after the learner loaded it.
+      return next(new AppError('This quiz has been updated. Reload it and try again.', 409));
+    }
+    if (chosen.size !== questions.length) {
+      return next(new AppError('Answer every question before submitting.', 400));
+    }
+
+    const results = questions.map((q) => {
+      const questionId = String(q._id);
+      return {
+        questionId,
+        correct: chosen.get(questionId) === q.answer,
+        correctAnswer: q.answer,
+      };
+    });
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        score: results.filter((r) => r.correct).length,
+        total: results.length,
+        results,
+      },
     });
   },
 );
