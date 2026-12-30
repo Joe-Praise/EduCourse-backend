@@ -1,7 +1,7 @@
 {
-  "name": "building-safety-project",
+  "name": "educourse-backend",
   "version": "1.0.0",
-  "description": "This project shows building experts and starters good on site practices to adhere to while on site",
+  "description": "REST API for EduCourse, an e-learning platform for building-safety training",
   "type": "module",
   "main": "server.ts",
   "scripts": {
@@ -16,7 +16,7 @@
     "test:watch": "vitest"
   },
   "author": "Joe Praise",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@sentry/node": "^10.56.0",
