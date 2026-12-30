@@ -16,7 +16,7 @@ import {
   publishCourse,
   archiveCourse,
 } from '../Controllers/courseController.js';
-import { triggerQuizGeneration, getQuiz } from '../Controllers/aiTriggerController.js';
+import { triggerQuizGeneration, getQuiz, submitQuiz } from '../Controllers/aiTriggerController.js';
 import { protect, requirePermission } from '../middlewares/authMiddleware.js';
 import { sanitizeRichText } from '../middlewares/richTextSanitizer.js';
 import reviewRouter from './reviewRoutes.js';
@@ -56,5 +56,6 @@ router.patch('/:id/archive', requirePermission('courses', 'archive'), archiveCou
 
 router.post('/:id/modules/:moduleIndex/generate-quiz', requirePermission('courses', 'update'), triggerQuizGeneration);
 router.get('/:id/modules/:moduleIndex/quiz', getQuiz);
+router.post('/:id/modules/:moduleIndex/quiz/submit', submitQuiz);
 
 export default router;

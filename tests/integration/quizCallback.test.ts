@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import app from '../../src/app.js';
 import { Quiz } from '../../src/models/quizModel.js';
 import { User } from '../../src/models/userModel.js';
+import { Enrollment } from '../../src/models/enrollmentModel.js';
 import { cacheManager } from '../../src/utils/cacheManager.js';
 import { fakeRedis } from '../helpers/fakeRedis.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../helpers/db.js';
@@ -125,6 +126,7 @@ beforeEach(async () => {
   await User.collection.insertOne({
     _id: learnerId, name: 'Learner', email: 'learner@example.com', role: ['user'], active: true,
   });
+  await Enrollment.collection.insertOne({ userId: learnerId, courseId, active: true });
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -392,8 +394,8 @@ describe('quiz callback — failures are never reported as success', () => {
   });
 });
 
-describe('quiz callback — learner visibility (unchanged product contract)', () => {
-  it('12. a persisted quiz is immediately readable with answers, and never exposes the delivery id', async () => {
+describe('quiz callback — learner visibility', () => {
+  it('12. a persisted quiz is immediately readable by an enrolled learner, without answers or the delivery id', async () => {
     const before = await learnerRead();
     expect(before.body.generationStatus).toBe('not_requested');
 
@@ -403,7 +405,8 @@ describe('quiz callback — learner visibility (unchanged product contract)', ()
     expect(res.status).toBe(200);
     expect(res.body.generationStatus).toBe('ready');
     expect(res.body.data.questions).toHaveLength(4);
-    expect(res.body.data.questions[1].answer).toBe(QUESTIONS[1].answer); // answers are exposed today
+    expect(res.body.data.questions[1].question).toBe(QUESTIONS[1].question);
+    expect(JSON.stringify(res.body)).not.toContain('"answer"');
     expect(res.body.data.deliveryId).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toContain(DELIVERY);
   });
