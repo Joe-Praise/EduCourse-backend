@@ -102,3 +102,11 @@ All endpoints are under `/api/v1/`. The full reference is in [docs/API.md](docs/
 | Reviews, wishlist, notifications | `/reviews`, `/wishlist`, `/notifications` |
 | Blog | `/blogs`, `/comments`, `/tags`, `/category` |
 | Search & AI | `/search`, `/ai` |
+
+## Frontend
+
+The React frontend is in [EduCourse](https://github.com/Joe-Praise/EduCourse).
+
+## License
+
+The source code is released under the [MIT License](LICENSE). Images and other media are not covered by it and may belong to third parties.
