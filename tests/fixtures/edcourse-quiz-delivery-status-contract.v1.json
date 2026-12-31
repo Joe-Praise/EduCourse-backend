@@ -1,0 +1,55 @@
+{
+  "contract": "edcourse.quiz-delivery-status",
+  "version": 1,
+  "description": "GET /api/v1/admin/courses/:id/quiz/delivery?moduleIndex=N&deliveryId=X. Read-only. Shared by EdCourse (producer) and Succor (consumer); both pin this file's SHA-256.",
+  "cases": [
+    {
+      "id": "applied",
+      "state": "The stored quiz carries this delivery ID.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "applied" } },
+      "consumer": "applied"
+    },
+    {
+      "id": "applied_then_regenerating",
+      "state": "The quiz carries this delivery ID; a new generation has since marked it pending.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "applied" } },
+      "consumer": "applied"
+    },
+    {
+      "id": "other_delivery",
+      "state": "A quiz written by another delivery is stored. This one was never applied, or has been replaced.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "other" } },
+      "consumer": "other"
+    },
+    {
+      "id": "other_without_delivery_id",
+      "state": "A quiz with questions but no delivery ID is stored.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "other" } },
+      "consumer": "other"
+    },
+    {
+      "id": "other_soft_deleted",
+      "state": "A soft-deleted quiz occupies the module.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "other" } },
+      "consumer": "other"
+    },
+    {
+      "id": "absent_no_quiz",
+      "state": "Nothing is stored for the module.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "absent" } },
+      "consumer": "absent"
+    },
+    {
+      "id": "absent_empty_marker",
+      "state": "Only the generation marker is stored: no questions were ever written.",
+      "response": { "status": 200, "body": { "ok": true, "courseId": "{courseId}", "moduleIndex": 1, "deliveryId": "{deliveryId}", "state": "absent" } },
+      "consumer": "absent"
+    },
+    {
+      "id": "unauthorized",
+      "state": "Wrong agent key.",
+      "response": { "status": 401, "match": "subset", "body": { "status": "fail" } },
+      "consumer": "no_answer"
+    }
+  ]
+}

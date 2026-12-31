@@ -183,6 +183,7 @@ Inbound webhooks from the external agent service. Auth via `X-API-Key` header va
 | PUT | `/admin/users/:userId/recommendations` | Receive recommendations payload, mark Recommendation `ready`. |
 | PUT | `/admin/users/:userId/learning-path` | Receive learning path; updates pending doc by `learningPathId` if provided. |
 | PUT | `/admin/courses/:id/quiz` | Receive quiz questions, mark Quiz `ready`. |
+| GET | `/admin/courses/:id/quiz/delivery?moduleIndex=N&deliveryId=X` | Read-only: was this delivery applied? `state` is `applied`, `other` or `absent`. Never returns questions. |
 | PUT | `/admin/users/:userId/nudge` | Create progress_nudge Notification. |
 | PUT | `/admin/reviews/:id/sentiment` | Update review sentiment, escalate if threshold exceeded. |
 | PUT | `/admin/courses/:id/summary` | Apply auto-summary. |

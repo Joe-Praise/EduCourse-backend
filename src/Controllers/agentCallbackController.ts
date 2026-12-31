@@ -758,6 +758,57 @@ export const handleQuiz = catchAsync(
 );
 
 // ---------------------------------------------------------------------------
+// getQuizDeliveryStatus
+// GET /api/v1/admin/courses/:id/quiz/delivery?moduleIndex=N&deliveryId=X
+//
+// Lets agent-service settle a delivery whose acknowledgement it never received,
+// without resending or regenerating. READ-ONLY, and never returns questions.
+//
+//   applied → the stored quiz carries this delivery id. Only handleQuiz writes it,
+//             together with the questions, so this holds even if a regeneration has
+//             since marked the quiz pending or the quiz was soft-deleted.
+//   absent  → no questions were ever stored here: no document, or only the empty
+//             marker triggerQuizGeneration inserts. A request still being processed
+//             also reads as absent, so the CALLER must wait before concluding
+//             "not applied".
+//   other   → anything else. This delivery was never applied, or was replaced;
+//             only the latest delivery id is kept, so the two look the same.
+// ---------------------------------------------------------------------------
+export const getQuizDeliveryStatus = catchAsync(
+  async (req: Request, res: Response, next: NextFunction) => {
+    const { id } = req.params;
+    const { moduleIndex: rawModule, deliveryId } = req.query;
+
+    if (!OBJECT_ID_RE.test(id)) {
+      return next(new AppError('Invalid course id', 400));
+    }
+    if (typeof rawModule !== 'string' || !/^[1-9]\d{0,8}$/.test(rawModule)) {
+      return next(new AppError('moduleIndex must be a positive integer', 400));
+    }
+    if (typeof deliveryId !== 'string' || !DELIVERY_ID_RE.test(deliveryId)) {
+      return next(new AppError('Invalid deliveryId', 400));
+    }
+    const moduleIndex = Number(rawModule);
+
+    // The raw collection, like softDeletedQuizExists: the query hook would hide a
+    // soft-deleted quiz and make it look absent. Read from the primary, because a
+    // lagging secondary could report a quiz that was just written as absent.
+    const stored = await Quiz.collection.findOne(
+      { courseId: new Types.ObjectId(id), moduleIndex },
+      { projection: { deliveryId: 1, active: 1, 'questions._id': 1 }, readPreference: 'primary' },
+    );
+
+    let state: 'applied' | 'other' | 'absent';
+    if (stored?.deliveryId === deliveryId) state = 'applied';
+    else if (!stored || (stored.active !== false && !stored.deliveryId && !stored.questions?.length)) state = 'absent';
+    else state = 'other';
+
+    res.set('Cache-Control', 'no-store');
+    res.status(200).json({ ok: true, courseId: id.toLowerCase(), moduleIndex, deliveryId, state });
+  },
+);
+
+// ---------------------------------------------------------------------------
 // handleProgressNudge
 // PUT /api/v1/admin/users/:userId/nudge
 // ---------------------------------------------------------------------------
